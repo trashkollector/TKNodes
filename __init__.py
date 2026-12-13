@@ -1,4 +1,4 @@
-from . import tknodes, misc, speakers, audioChunker, utilnodes,  MultiImagePrompt
+from . import tknodes, misc, speakers, audioChunker, utilnodes,  MultiImagePrompt, tk_frame_nodes
 
 
 NODE_CLASS_MAPPINGS = {
@@ -39,16 +39,34 @@ NODE_CLASS_MAPPINGS = {
     "TKTransitionScenesCount": utilnodes.TKTransitionScenesCount,
 
     "TKLargeVideoChunker": tknodes.TKLargeVideoChunker,
+    "TKGetFilenamesInFolder" : utilnodes.TKGetFilenamesInFolder,
+    "TKLoadImageFromFileList" : utilnodes.TKLoadImageFromFileList,
+    "TKSessionCounter" : utilnodes.TKSessionCounter,
+
+    "TKCalcModelFrames": tk_frame_nodes.TKCalcModelFrames,
+    "TKTrimToPlan": tk_frame_nodes.TKTrimToPlan,
+    "TKAudioSliceFrames": tk_frame_nodes.TKAudioSliceFrames,
+    "TKSmartAudioChunkerBuildPlan": audioChunker.TKSmartAudioChunkerBuildPlan,
+    "TKSmartAudioGetChunkFromPlan": audioChunker.TKSmartAudioGetChunkFromPlan,
 }
 
 
 # A dictionary that contains the friendly/humanly readable titles for the nodes
 NODE_DISPLAY_NAME_MAPPINGS = {
-     "TKLargeVideoChunker": "Large Video Chunker",
+    "TKSessionCounter" : "Session counter ",
+    "TKGetFilenamesInFolder" : "Get file names in folder",
+    "TKLargeVideoChunker": "Large Video Chunker",
+    "TKLoadImageFromFileList" : "Load image from filenames at Index",
+    "TKCalcModelFrames": "Calc Model Frames",
+    "TKTrimToPlan": "Chunker - Trim To Plan",
+    "TKAudioSliceFrames": "Chunker - Audio Slice (Frames)",
 
-     "TKTransitionDetector": "Video Transition Detector",
-     "TKTransitionDetectorChunk": "Scene Detection - Get Video Chunk at index",
-     "TKTransitionScenesCount": "Scene Detection - Get Total Transitions",
+    "TKSmartAudioChunkerBuildPlan": "Chunker - Build Plan",
+    "TKSmartAudioGetChunkFromPlan": "Chunker - Get Chunk From Plan",
+
+    "TKTransitionDetector": "Video Transition Detector",
+    "TKTransitionDetectorChunk": "Scene Detection - Get Video Chunk at index",
+    "TKTransitionScenesCount": "Scene Detection - Get Total Transitions",
      
      "TKPromptEnhanced": "Enhanced Prompt with camera descriptives",
      "TKTrimAudioWithBooleans": "Trim Audio (Booleans)",

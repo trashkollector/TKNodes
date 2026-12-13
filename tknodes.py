@@ -179,9 +179,20 @@ class TKVideoUserInputs:
 
     
 
+import math
+
+
 class TKVideoUserInputsV2:
     def __init__(self):
         pass
+
+    # model: (fps, frame_step, frame_offset, min_secs, max_secs, whole_seconds_only)
+    # Valid frame counts are (step * n + offset). step=1 means no snapping.
+    MODEL_RULES = {
+        "LTX":        (25, 8, 1, None, None, False),
+        "WAN":        (16, 4, 1, None, None, False),
+        "MiniMax H3": (24, 1, 0, 4,    15,   True),
+    }
 
     @classmethod
     def INPUT_TYPES(s):
@@ -189,10 +200,10 @@ class TKVideoUserInputsV2:
             "required": {
                 "width":  ("INT", {"default": 1280, "min": 100, "max": 1288, "step": 32}),
                 "height": ("INT", {"default": 1280, "min": 100, "max": 1288, "step": 32}),
-                "num_seconds": ("FLOAT", {"default": 5.0, "min": 2.0, "max": 1000, "tooltip": "This value applies when length_selector = Use Seconds"}),
-                "model_type": (["LTX", "WAN"], {
+                "num_seconds": ("FLOAT", {"default": 5.0, "min": 2.0, "max": 1000, "tooltip": "Target duration in seconds. MiniMax H3 is rounded to whole seconds and clamped to 4-15."}),
+                "model_type": (list(s.MODEL_RULES.keys()), {
                     "default": "LTX",
-                    "tooltip": "Target model frame-count boundary: LTX=8n+1, WAN=4n+1, None=no snapping"
+                    "tooltip": "LTX=8n+1 @25fps, WAN=4n+1 @16fps, MiniMax H3=whole seconds (4-15s) @24fps"
                 }),
             },
         }
@@ -203,29 +214,28 @@ class TKVideoUserInputsV2:
     CATEGORY = "TKNodes"
     DESCRIPTION = "GUI for setting video resolution, frames, duration"
 
-    # frames must be (step * n + 1) for these models
-    FRAME_STEP = {"LTX": 8, "WAN": 4}
+    def main(self, width, height, num_seconds, model_type="LTX"):
+        fps, step, offset, min_secs, max_secs, whole_secs = self.MODEL_RULES[model_type]
 
-    def main(self, width, height,  num_seconds, model_type="LTX"):
+        if whole_secs:
+            num_seconds = float(round(num_seconds))
+        if min_secs is not None:
+            num_seconds = max(num_seconds, min_secs)
+        if max_secs is not None:
+            num_seconds = min(num_seconds, max_secs)
 
-        fps = 25
-        if (model_type == "WAN"):
-            fps=16
-        
         total_frames = int(round(fps * num_seconds))
 
-        step = self.FRAME_STEP.get(model_type)
-        if step:
-            n = max(1, int(round((total_frames - 1) / step)))
-            total_frames = n * step + 1
+        if step > 1:
+            n = max(1, int(round((total_frames - offset) / step)))
+            total_frames = n * step + offset
 
         # report the duration of the frame count actually returned
         total_seconds = float(total_frames) / fps
 
         return (width, height, total_frames, fps, total_seconds)
 
-
-
+    
 
 
 

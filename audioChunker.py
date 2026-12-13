@@ -1,15 +1,12 @@
+import json
 import math
 from pydub import AudioSegment
 from pydub.silence import detect_silence
 import numpy as np
 import torch
 import torch.nn.functional as F
-
-
-
-
-
-
+from tk_frame_plan import MODEL_RULES
+from .tk_frame_plan import plan_chunk, MODEL_RULES
 
 
 class TKPromptLooper:
@@ -525,7 +522,10 @@ class TKSmartAudioChunker:
         if splits[-1] < total_ms:
             splits.append(total_ms)
         return splits
-    
+
+
+
+
 
 
 class TKTrimImageOverlap:
@@ -664,6 +664,124 @@ class TKCalcLTXFrames:
 
 
 
+def ms_to_frame(ms, fps):
+    # integer rounding of an ABSOLUTE position; neighbouring chunks share the same value
+    return (int(ms) * int(fps) + 500) // 1000
 
 
-    
+def _slice_audio(audio, gen_start, gen_end, fps):
+    wf = audio["waveform"]                  # [B, C, T]
+    sr = int(audio["sample_rate"])
+    a = round(gen_start * sr / fps)
+    b = round(gen_end * sr / fps)
+    n = wf.shape[-1]
+    seg = wf[..., max(0, a):min(b, n)]
+    pad_front = max(0, -a)
+    pad_back = max(0, (b - a) - seg.shape[-1] - pad_front)
+    if pad_front or pad_back:
+        seg = torch.nn.functional.pad(seg, (pad_front, pad_back))
+    return {"waveform": seg, "sample_rate": sr}
+
+
+class TKSmartAudioChunkerBuildPlan:
+    DESCRIPTION = (
+        "Run ONCE, outside the loop. Uses TKSmartAudioChunker's own silence splitting, converts "
+        "the splits to absolute frames, plans and verifies every chunk, and outputs the whole "
+        "plan as plan_json. Fails immediately if any chunk is invalid."
+    )
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "audio": ("AUDIO", {"tooltip": "Full audio"}),
+                "model": (list(MODEL_RULES.keys()), {"default": "LTX 2.3", "tooltip": "Sets fps and valid frame counts"}),
+                "chunk_secs": ("INT", {"default": 10, "min": 1, "max": 9999}),
+                "variation": ("INT", {"default": 2, "min": 0, "max": 9999}),
+            },
+            "optional": {
+                "video_total_frames": ("INT", {"default": 0, "min": 0, "max": 10_000_000,
+                                               "tooltip": "Frame count of the source video. 0 = derive from audio length"}),
+            },
+        }
+
+    RETURN_TYPES = ("STRING", "INT", "INT", "INT", "STRING")
+    RETURN_NAMES = ("plan_json", "num_chunks", "total_frames", "fps", "report")
+    FUNCTION = "build"
+    CATEGORY = "HandyNodes-KT"
+
+    def build(self, audio, model, chunk_secs, variation, video_total_frames=0):
+        fps = MODEL_RULES[model][1]
+        splits = TKSmartAudioChunker().get_silence_splits_from_audio(audio, chunk_secs, variation)
+
+        audio_frames = ms_to_frame(splits[-1], fps)
+        total = video_total_frames if video_total_frames > 0 else audio_frames
+
+        frames = [ms_to_frame(s, fps) for s in splits]
+        b = [0] + sorted({f for f in frames if 0 < f < total}) + [total]
+
+        plans = []
+        for i, (s, e) in enumerate(zip(b, b[1:])):
+            try:
+                c = plan_chunk(model, s, e, total)
+            except ValueError as ex:
+                raise ValueError(f"[TKSmartAudioChunkerBuildPlan] chunk {i} [{s},{e}): {ex}")
+            c["idx"] = i
+            c["start_frame"] = s
+            c["end_frame"] = e
+            plans.append(c)
+
+        assert sum(p["real"] for p in plans) == total, "chunks do not tile the clip"
+        for p, q in zip(plans, plans[1:]):
+            assert p["end_frame"] == q["start_frame"], "gap or overlap between chunks"
+
+        lines = [f"{model} | {len(plans)} chunks | video/total {total}f @ {fps}fps | audio {splits[-1]}ms = {audio_frames}f"]
+        if video_total_frames > 0 and abs(audio_frames - video_total_frames) > 1:
+            d = audio_frames - video_total_frames
+            lines.append(f"WARNING: audio is {d:+d}f ({d / fps * 1000:+.0f} ms) different from the video")
+        lines.append("idx  own[start,end)      real  gen[start,end)      gen   trim s/e")
+        for p in plans:
+            lines.append(f"{p['idx']:>3}  [{p['start_frame']:>6},{p['end_frame']:>6})  {p['real']:>5}  "
+                         f"[{p['gen_start_frame']:>6},{p['gen_end_frame']:>6})  {p['frame_count']:>4}  {p['start_trim']}/{p['end_trim']}")
+        lines.append(f"total real = {sum(p['real'] for p in plans)} (source {total}) OK")
+        report = "\n".join(lines)
+        print("[TKSmartAudioChunkerBuildPlan]\n" + report)
+
+        return (json.dumps(plans), len(plans), total, fps, report)
+
+
+class TKSmartAudioGetChunkFromPlan:
+    DESCRIPTION = (
+        "Inside the loop. Looks up chunk `index` in plan_json (no recalculation) and returns the "
+        "exact audio slice plus the frame/trim values for that chunk."
+    )
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "audio": ("AUDIO", {"tooltip": "Same full audio used to build the plan"}),
+                "plan_json": ("STRING", {"forceInput": True}),
+                "index": ("INT", {"default": 0, "min": 0, "max": 9999, "tooltip": "Index from the for loop"}),
+            }
+        }
+
+    RETURN_TYPES = ("AUDIO", "INT", "INT", "INT", "INT", "INT", "INT", "INT", "INT", "INT", "INT")
+    RETURN_NAMES = ("audio_chunk", "nframes_passed_to_model", "trim_start_frame", "trim_end_frame",
+                "nframes_after_trim", "padded_start_frame", "padded_end_frame",
+                "chunk_start_frame", "chunk_end_frame", "num_chunks", "fps")
+    FUNCTION = "get"
+    CATEGORY = "HandyNodes-KT"
+
+    def get(self, audio, plan_json, index):
+        plans = json.loads(plan_json)
+        if not (0 <= index < len(plans)):
+            raise IndexError(f"[TKSmartAudioGetChunkFromPlan] index {index} out of range (plan has {len(plans)} chunks)")
+        c = plans[index]
+        chunk_audio = _slice_audio(audio, c["gen_start_frame"], c["gen_end_frame"], c["fps"])
+        print(f"[TKSmartAudioGetChunkFromPlan] idx {index}/{len(plans) - 1} | own [{c['start_frame']},{c['end_frame']}) "
+              f"= {c['real']}f | gen {c['frame_count']}f | trim {c['start_trim']}/{c['end_trim']}")
+        return (chunk_audio, c["frame_count"], c["start_trim"], c["end_trim"], c["real"],
+                c["gen_start_frame"], c["gen_end_frame"], c["start_frame"], c["end_frame"],
+                len(plans), c["fps"])
+

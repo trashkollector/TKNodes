@@ -621,3 +621,133 @@ class TKTransitionScenesCount:
         return (count,)
 
 
+import os
+import fnmatch
+
+class TKGetFilenamesInFolder:
+    @classmethod
+    def INPUT_TYPES(s):
+        return {"required": {
+            "folder": ("STRING", {"default": "C:\\path\\"}),
+            "filename_wildcard": ("STRING", {"default": "*.mp4"}),
+        }}
+
+    RETURN_TYPES = ("*", "INT")
+    RETURN_NAMES = ("filenames", "count")
+    # no OUTPUT_IS_LIST: the whole list travels as one value
+    FUNCTION = "run"
+    CATEGORY = "utils/files"
+
+    def run(self, folder, filename_wildcard):
+        folder = folder.strip().strip('"')
+        pattern = filename_wildcard.strip().lower()
+        if not os.path.isdir(folder):
+            raise FileNotFoundError(f"Folder not found: {folder}")
+        paths = sorted(
+            os.path.join(folder, f) for f in os.listdir(folder)
+            if os.path.isfile(os.path.join(folder, f))
+            and fnmatch.fnmatchcase(f.lower(), pattern)
+        )
+        return (paths, len(paths))
+
+    @classmethod
+    def IS_CHANGED(s, folder, filename_wildcard):
+        return float("nan")
+
+
+
+
+
+
+import os
+import numpy as np
+import torch
+from PIL import Image, ImageOps
+
+VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"}
+
+
+def _one(v):
+    return v[0] if isinstance(v, (list, tuple)) else v
+
+
+class TKLoadImageFromFileList:
+    @classmethod
+    def INPUT_TYPES(s):
+        return {"required": {
+            "files": ("STRING", {"forceInput": True}),
+            "index": ("INT", {"default": 0, "min": 0, "max": 100000}),
+        }}
+
+    INPUT_IS_LIST = True
+    RETURN_TYPES = ("IMAGE", "STRING", "STRING")
+    RETURN_NAMES = ("image", "filename", "path")
+
+    FUNCTION = "load"
+    CATEGORY = "TKNodes"
+
+    def load(self, files, index):
+        index = int(_one(index))
+
+        # flatten: handles [[p1, p2, ...]] and [p1, p2, ...]
+        flat = []
+        for f in files:
+            if isinstance(f, (list, tuple)):
+                flat.extend(f)
+            else:
+                flat.append(f)
+        if not flat:
+            raise ValueError("File list is empty")
+
+        path = str(flat[index % len(flat)]).strip().strip('"')
+        if not os.path.isfile(path):
+            raise FileNotFoundError(f"File not found: {path}")
+
+        if os.path.splitext(path)[1].lower() in VIDEO_EXTS:
+            import cv2
+            vc = cv2.VideoCapture(path)
+            frames = []
+            while True:
+                ok, frame = vc.read()
+                if not ok:
+                    break
+                frames.append(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+            vc.release()
+            if not frames:
+                raise RuntimeError(f"No frames decoded: {path}")
+            image = torch.from_numpy(np.stack(frames).astype(np.float32) / 255.0)
+        else:
+            img = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+            image = torch.from_numpy(np.array(img).astype(np.float32) / 255.0)[None,]
+
+        return (image, os.path.basename(path), path)
+
+
+class TKSessionCounter:
+    _count = 0
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {
+            "trigger_increment": ("INT", {"default": 0, "min": 0}),
+            "start_at": ("INT", {"default": 0, "min": 0}),
+            "reset": ("BOOLEAN", {"default": False}),
+        }}
+
+    RETURN_TYPES = ("INT",)
+    RETURN_NAMES = ("count",)
+    FUNCTION = "run"
+    CATEGORY = "TKNodes"
+
+    @classmethod
+    def IS_CHANGED(cls, **kwargs):
+        return float("nan")
+
+    def run(self, trigger_increment, start_at, reset):
+        if reset:
+            TKSessionCounter._count = start_at
+        n = TKSessionCounter._count
+        TKSessionCounter._count += 1
+        return (n,)
+
+    
