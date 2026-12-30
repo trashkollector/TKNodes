@@ -751,3 +751,49 @@ class TKSessionCounter:
         return (n,)
 
     
+
+class TKLockCameraPrompt:
+    CATEGORY = "TKNodes"
+    FUNCTION = "build_prompt"
+    RETURN_TYPES = ("STRING",)
+    RETURN_NAMES = ("enhanced_text_prompt",)
+    OUTPUT_TOOLTIPS = ("Prompt with locked camera shot phrasing applied.",)
+
+    SHOT_OPTIONS = ["wide shot", "medium shot", "close shot", "none"]
+
+    BASE_LOCK = (
+        "No camera movement. The camera remains completely stationary "
+        "at its original position and distance.  Single uninterrupted take. "
+    )
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "text_prompt": (
+                    "STRING",
+                    {
+                        "multiline": True,
+                        "default": "",
+                    },
+                ),
+                "shot_type": (
+                    cls.SHOT_OPTIONS,
+                    {
+                        "default": "none",
+                    },
+                ),
+            }
+        }
+
+    def build_prompt(self, text_prompt: str, shot_type: str):
+        cleaned = text_prompt.strip()
+
+        if shot_type in ("wide shot", "medium shot", "close shot"):
+            suffix = f"Camera is locked to a continuous {shot_type}. {self.BASE_LOCK}"
+        else:
+            suffix = self.BASE_LOCK
+
+        result = f"{cleaned} {suffix}" if cleaned else suffix
+        return (result,)
+

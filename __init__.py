@@ -48,11 +48,15 @@ NODE_CLASS_MAPPINGS = {
     "TKAudioSliceFrames": tk_frame_nodes.TKAudioSliceFrames,
     "TKSmartAudioChunkerBuildPlan": audioChunker.TKSmartAudioChunkerBuildPlan,
     "TKSmartAudioGetChunkFromPlan": audioChunker.TKSmartAudioGetChunkFromPlan,
+    "TKLockCameraPrompt": utilnodes.TKLockCameraPrompt,
+    
 }
+
 
 
 # A dictionary that contains the friendly/humanly readable titles for the nodes
 NODE_DISPLAY_NAME_MAPPINGS = {
+    "TKLockCameraPrompt": "Add Camera Lock to Prompt",
     "TKSessionCounter" : "Session counter ",
     "TKGetFilenamesInFolder" : "Get file names in folder",
     "TKLargeVideoChunker": "Large Video Chunker",
