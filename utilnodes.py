@@ -759,11 +759,17 @@ class TKLockCameraPrompt:
     RETURN_NAMES = ("enhanced_text_prompt",)
     OUTPUT_TOOLTIPS = ("Prompt with locked camera shot phrasing applied.",)
 
-    SHOT_OPTIONS = ["wide shot", "medium shot", "close shot", "none"]
+    SHOT_DESCRIPTIONS = {
+        "wide shot": "entire body of subject stays in frame",
+        "medium shot": "upper body of subject stays in frame",
+        "close shot": "camera focused on subjects face",
+    }
+
+    SHOT_OPTIONS = [*SHOT_DESCRIPTIONS.keys(), "none"]
 
     BASE_LOCK = (
         "No camera movement. The camera remains completely stationary "
-        "at its original position and distance.  Single uninterrupted take. "
+        "at its original position and distance. Single uninterrupted take."
     )
 
     @classmethod
@@ -788,12 +794,20 @@ class TKLockCameraPrompt:
 
     def build_prompt(self, text_prompt: str, shot_type: str):
         cleaned = text_prompt.strip()
+        extra = self.SHOT_DESCRIPTIONS.get(shot_type)
 
-        if shot_type in ("wide shot", "medium shot", "close shot"):
-            suffix = f"Camera is locked to a continuous {shot_type}. {self.BASE_LOCK}"
+        if extra:
+            suffix = (
+                f"Camera is locked to a continuous {shot_type}, {extra}. "
+                f"{self.BASE_LOCK}"
+            )
         else:
             suffix = self.BASE_LOCK
 
         result = f"{cleaned} {suffix}" if cleaned else suffix
+
+        if "[Shot" not in result.lower():
+            result = f"[Shot 1] {result}"
+
         return (result,)
 
